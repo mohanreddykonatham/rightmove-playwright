@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ATTACHMENTS_DIR = path.join(process.cwd(), 'confluence-attachments');
+const RESULTS_URL =
+  'https://rightmove.co.uk' +
+  '?locationIdentifier=REGION%5E105&minPrice=250000&maxPrice=450000&minBedrooms=2&includeSSTC=false';
 
 async function dismissCookies(page) {
   for (const pattern of [/accept all|accept/i, /reject all/i]) {
@@ -17,11 +20,13 @@ async function dismissCookies(page) {
 test('preserves filtered query state and listing cards across reload', async ({ page }) => {
   fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
 
-  await page.goto(
-    '/property-for-sale/find.html?searchLocation=Basingstoke&minPrice=250000&maxPrice=450000&minBedrooms=2&includeSSTC=false',
-    { waitUntil: 'domcontentloaded' }
-  );
+  await page.goto(RESULTS_URL, { waitUntil: 'domcontentloaded' });
   await dismissCookies(page);
+
+  await expect(
+    page.locator('a[href*="/properties/"]').first(),
+    `No listings on ${page.url()} (title: "${await page.title()}")`
+  ).toBeVisible({ timeout: 15000 });
 
   const beforeLinks = await page.locator('a[href*="/properties/"]').evaluateAll((els) =>
     Array.from(new Set(els.map((e) => e.getAttribute('href')).filter(Boolean))).slice(0, 5)
