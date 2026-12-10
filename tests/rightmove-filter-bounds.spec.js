@@ -6,6 +6,10 @@ const ATTACHMENTS_DIR = path.join(process.cwd(), 'confluence-attachments');
 const MIN_PRICE = 250000;
 const MAX_PRICE = 450000;
 const MIN_BEDS = 2;
+const RESULTS_URL =
+  'https://rightmove.co.uk' +
+  `?locationIdentifier=REGION%5E105&minPrice=${MIN_PRICE}&maxPrice=${MAX_PRICE}` +
+  `&minBedrooms=${MIN_BEDS}&includeSSTC=false`;
 
 async function dismissCookies(page) {
   for (const pattern of [/accept all|accept/i, /reject all/i]) {
@@ -20,45 +24,39 @@ async function dismissCookies(page) {
 test('keeps Basingstoke listing prices within configured bounds', async ({ page }) => {
   fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
 
-  await page.goto('/property-for-sale.html', { waitUntil: 'domcontentloaded' });
+  await page.goto(RESULTS_URL, { waitUntil: 'domcontentloaded' });
   await dismissCookies(page);
 
-  const searchInput = page.locator('input[type="text"], input[type="search"]').first();
-  await expect(searchInput).toBeVisible({ timeout: 15000 });
-  await searchInput.fill('Basingstoke');
-
-  const suggestion = page.getByText(/Basingstoke,\s*Hampshire/i).first();
-  if (await suggestion.isVisible({ timeout: 4000 }).catch(() => false)) {
-    await suggestion.click();
-  } else {
-    await searchInput.press('Enter');
-  }
-
-  const startSearch = page.getByRole('button', { name: /for sale|search|find properties/i }).first();
-  if (await startSearch.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await startSearch.click().catch(() => {});
-  }
-
-  await page.waitForURL(/property-for-sale\/find\.html/i, { timeout: 20000 });
-
-  const url = new URL(page.url());
-  url.searchParams.set('minPrice', String(MIN_PRICE));
-  url.searchParams.set('maxPrice', String(MAX_PRICE));
-  url.searchParams.set('minBedrooms', String(MIN_BEDS));
-  url.searchParams.set('includeSSTC', 'false');
-
-  await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
-  await dismissCookies(page);
+  await expect(
+    page.locator('a[href*="/properties/"]').first(),
+    `No listings on ${page.url()} (title: "${await page.title()}")`
+  ).toBeVisible({ timeout: 15000 });
 
   const cardPrices = await page.evaluate(() => {
-    const nodes = Array.from(
+    const priceNodes = Array.from(
       document.querySelectorAll('[data-test="propertyCard-price"], .propertyCard-priceValue')
     );
-    return nodes
-      .map((el) => (el.innerText || '').replace(/,/g, '').match(/£\s*(\d+)/))
+
+    const fromNodes = priceNodes
+      .map((el) => (el.innerText || '').replace(/,/g, '').match(/£\s*(\d{5,7})/))
       .filter(Boolean)
-      .map((m) => Number(m[1]))
-      .slice(0, 10);
+      .map((m) => Number(m[1]));
+
+    if (fromNodes.length >= 3) return fromNodes.slice(0, 10);
+
+    const seen = new Set();
+    const fallback = [];
+    for (const link of document.querySelectorAll('a[href*="/properties/"]')) {
+      const href = link.getAttribute('href');
+      if (!href || seen.has(href)) continue;
+      const card = link.closest('article, li, [data-test*="propertyCard" i]') || link.parentElement;
+      const match = (card?.innerText || '').replace(/,/g, '').match(/£\s*(\d{5,7})/);
+      if (!match) continue;
+      seen.add(href);
+      fallback.push(Number(match[1]));
+      if (fallback.length >= 10) break;
+    }
+    return fallback;
   });
 
   expect(cardPrices.length, `No property prices found on ${page.url()}`).toBeGreaterThanOrEqual(3);
