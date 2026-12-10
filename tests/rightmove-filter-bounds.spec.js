@@ -3,11 +3,15 @@ const fs = require('fs');
 const path = require('path');
 
 const ATTACHMENTS_DIR = path.join(process.cwd(), 'confluence-attachments');
+const ORIGIN = 'https://rightmove.co.uk';
+const RESULTS_PATH = '/property-for-sale/find.html';
 const MIN_PRICE = 250000;
 const MAX_PRICE = 450000;
 const MIN_BEDS = 2;
+
 const RESULTS_URL =
-  'https://rightmove.co.uk' +
+  ORIGIN +
+  RESULTS_PATH +
   `?locationIdentifier=REGION%5E105&minPrice=${MIN_PRICE}&maxPrice=${MAX_PRICE}` +
   `&minBedrooms=${MIN_BEDS}&includeSSTC=false`;
 
